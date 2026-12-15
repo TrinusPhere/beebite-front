@@ -1,14 +1,65 @@
 <script setup>
 import { ref, computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
-import { UserPlus, Edit, Trash2, Users, Store } from "lucide-vue-next";
+import { UserPlus, Edit, Trash2, Users, Store, KeyRound, X } from "lucide-vue-next";
 import BaseButton from "@/components/BaseButton.vue";
 import { userService } from "@/services/userService";
 import { authState } from "@/utils/auth";
+import { notify } from "@/services/notificationService";
 
 const router = useRouter();
 const users = ref([]);
 const actionError = ref("");
+const resetTargetUser = ref(null);
+const resetPasswordValue = ref("");
+const resetConfirmValue = ref("");
+const resetError = ref("");
+const resettingPassword = ref(false);
+
+const openResetPasswordModal = (user) => {
+  resetTargetUser.value = user;
+  resetPasswordValue.value = "";
+  resetConfirmValue.value = "";
+  resetError.value = "";
+};
+
+const closeResetPasswordModal = () => {
+  resetTargetUser.value = null;
+  resetPasswordValue.value = "";
+  resetConfirmValue.value = "";
+  resetError.value = "";
+};
+
+const submitResetPassword = async () => {
+  resetError.value = "";
+  if (!resetPasswordValue.value || resetPasswordValue.value.length < 6) {
+    resetError.value = "A nova senha deve ter no mínimo 6 caracteres.";
+    return;
+  }
+  if (resetPasswordValue.value !== resetConfirmValue.value) {
+    resetError.value = "A confirmação da senha não confere.";
+    return;
+  }
+  resettingPassword.value = true;
+  try {
+    await userService.update(resetTargetUser.value.id, {
+      password: resetPasswordValue.value,
+    });
+    notify({
+      type: "success",
+      title: "Senha redefinida",
+      message: `Nova senha definida para ${resetTargetUser.value.name}.`,
+    });
+    closeResetPasswordModal();
+  } catch (error) {
+    resetError.value =
+      error.response?.data?.message || "Não foi possível redefinir a senha.";
+  } finally {
+    resetPasswordValue.value = "";
+    resetConfirmValue.value = "";
+    resettingPassword.value = false;
+  }
+};
 
 const fetchUsers = async () => {
   try {
@@ -259,9 +310,18 @@ const getRoleLabel = (role) => roleLabels[role] || role;
               <td class="p-4 text-right">
                 <div v-if="canManageUser(user)" class="flex justify-end gap-2">
                   <BaseButton
+                    @click="openResetPasswordModal(user)"
+                    variant="ghost"
+                    size="sm"
+                    title="Redefinir senha"
+                  >
+                    <KeyRound :size="16" class="text-amber-600" />
+                  </BaseButton>
+                  <BaseButton
                     @click="goToEditUser(user)"
                     variant="ghost"
                     size="sm"
+                    title="Editar usuário"
                   >
                     <Edit :size="16" />
                   </BaseButton>
@@ -289,6 +349,79 @@ const getRoleLabel = (role) => roleLabels[role] || role;
             </tr>
           </tbody>
         </table>
+      </div>
+    </div>
+
+    <!-- Modal Rápido de Redefinição de Senha -->
+    <div
+      v-if="resetTargetUser"
+      class="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4"
+      @click.self="closeResetPasswordModal"
+    >
+      <div class="bg-white border border-slate-200 rounded-3xl shadow-2xl max-w-md w-full p-6 space-y-5">
+        <div class="flex items-start justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+              <KeyRound :size="20" />
+            </div>
+            <div>
+              <h2 class="text-base font-black text-slate-900">Redefinir Senha</h2>
+              <p class="text-xs text-slate-500">
+                {{ resetTargetUser.name }} ({{ resetTargetUser.login }})
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            @click="closeResetPasswordModal"
+            class="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+          >
+            <X :size="18" />
+          </button>
+        </div>
+
+        <div
+          v-if="resetError"
+          class="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold"
+        >
+          {{ resetError }}
+        </div>
+
+        <div class="space-y-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Nova Senha</label>
+            <input
+              v-model="resetPasswordValue"
+              type="password"
+              autocomplete="new-password"
+              placeholder="Mínimo 6 caracteres"
+              class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-orange-500"
+            />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Confirmar Nova Senha</label>
+            <input
+              v-model="resetConfirmValue"
+              type="password"
+              autocomplete="new-password"
+              placeholder="Repita a nova senha"
+              class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-orange-500"
+            />
+          </div>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2">
+          <BaseButton variant="secondary" @click="closeResetPasswordModal">
+            Cancelar
+          </BaseButton>
+          <BaseButton
+            variant="primary"
+            :loading="resettingPassword"
+            @click="submitResetPassword"
+          >
+            Salvar Nova Senha
+          </BaseButton>
+        </div>
       </div>
     </div>
   </div>

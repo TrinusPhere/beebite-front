@@ -6,8 +6,8 @@ import { chatService } from "@/services/chatService";
 
 const props = defineProps({ show: Boolean });
 const emit = defineEmits(["close", "updated"]);
-const channels = ["WHATSAPP", "IFOOD", "BRENDI"];
-const labels = { WHATSAPP: "WhatsApp", IFOOD: "iFood", BRENDI: "Brendi" };
+const channels = ["WHATSAPP", "BRENDI"];
+const labels = { WHATSAPP: "WhatsApp", BRENDI: "Brendi" };
 const conversations = ref([]);
 const activeChannel = ref("WHATSAPP");
 const activeConversationId = ref(null);
@@ -112,7 +112,7 @@ watch(activeChannel, () => {
               <X :size="22" />
             </button>
           </div>
-          <div class="grid grid-cols-3 gap-2 mt-3">
+          <div class="grid grid-cols-2 gap-2 mt-3">
             <button
               v-for="channel in channels"
               :key="channel"

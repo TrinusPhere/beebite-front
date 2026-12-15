@@ -24,13 +24,13 @@ import {
 } from "lucide-vue-next";
 import BaseButton from "@/components/BaseButton.vue";
 import ChatDrawer from "@/components/ChatDrawer.vue";
-import GeneralChatDrawer from "@/components/GeneralChatDrawer.vue";
 import OrderDetailsModal from "@/components/OrderDetailsModal.vue";
 import PrintOrderModal from "@/components/PrintOrderModal.vue";
 import { orderService } from "@/services/orderService";
 import { driverService } from "@/services/driverService";
 import { integrationService } from "@/services/integrationService";
 import { chatService } from "@/services/chatService";
+import { ifoodWidgetService } from "@/services/ifoodWidgetService";
 import cashService from "@/services/cashService";
 import { confirmAction, notify } from "@/services/notificationService";
 import {
@@ -102,6 +102,7 @@ const fetchKanban = async () => {
 let kanbanInterval = null;
 
 onMounted(() => {
+  ifoodWidgetService.init();
   fetchKanban();
   checkCashSession();
   loadDrivers();
@@ -115,6 +116,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   if (kanbanInterval) clearInterval(kanbanInterval);
+  ifoodWidgetService.setLauncherVisible(false);
 });
 
 const formatTime = (isoString) => {
@@ -150,7 +152,6 @@ const getOrderItems = (summary) => {
 
 // --- Chat vinculado diretamente ao pedido ---
 const showChatDrawer = ref(false);
-const showGeneralChat = ref(false);
 const selectedOrderForChat = ref(null);
 const integrations = ref({ whatsapp: {}, ifood: {} });
 const conversations = ref([]);
@@ -163,6 +164,9 @@ const loadChatContext = async () => {
     ]);
     integrations.value = integrationData || { whatsapp: {}, ifood: {} };
     conversations.value = conversationData || [];
+    if (integrations.value?.ifood?.merchantId) {
+      ifoodWidgetService.init([integrations.value.ifood.merchantId]);
+    }
   } catch (error) {
     console.error("Erro ao carregar contexto de chat:", error);
   }
@@ -174,13 +178,14 @@ const unreadMessagesForOrder = (order) => {
     .filter((c) => String(c.orderId ?? "").replace(/^#/, "") === oid)
     .reduce((t, c) => t + Number(c.unread || 0), 0);
 };
-const totalUnreadMessages = computed(() =>
-  conversations.value.reduce(
-    (total, conversation) => total + Number(conversation.unread || 0),
-    0,
-  ),
-);
 const openOrderChat = (order) => {
+  const isIfoodOrder =
+    String(order?.platform || "").toUpperCase() === "IFOOD" ||
+    normalizeOrderContext(order)?.channel === "IFOOD";
+  if (isIfoodOrder) {
+    ifoodWidgetService.show();
+    return;
+  }
   selectedOrderForChat.value = order;
   showChatDrawer.value = true;
 };
@@ -660,16 +665,60 @@ const printReceipt = (orderId) => {
   openMenuId.value = null;
 };
 
-const emitNfe = async (orderId) => {
+const nfeModalOrder = ref(null);
+const nfeCustomerCpf = ref("");
+const nfeResult = ref(null);
+const nfeLoading = ref(false);
+const nfeError = ref("");
+
+const openNfeModal = async (order) => {
+  openMenuId.value = null;
+  nfeModalOrder.value = order;
+  nfeCustomerCpf.value = "";
+  nfeResult.value = null;
+  nfeError.value = "";
+  if (order?.nfeEmitted) {
+    nfeLoading.value = true;
+    try {
+      nfeResult.value = await orderService.getNfe(order.id);
+    } catch {
+      // Ainda pode emitir/consultar novamente
+    } finally {
+      nfeLoading.value = false;
+    }
+  }
+};
+
+const closeNfeModal = () => {
+  nfeModalOrder.value = null;
+  nfeCustomerCpf.value = "";
+  nfeResult.value = null;
+  nfeError.value = "";
+};
+
+const submitEmitNfe = async () => {
+  if (!nfeModalOrder.value?.id) return;
+  nfeLoading.value = true;
+  nfeError.value = "";
   try {
-    await orderService.emitNfe(orderId);
-    alert(`NF-e emitida com sucesso para o pedido #${orderId}!`);
+    const res = await orderService.emitNfe(
+      nfeModalOrder.value.id,
+      nfeCustomerCpf.value?.trim() || null,
+    );
+    nfeResult.value = res;
+    notify({
+      type: "success",
+      title: "NFC-e processada",
+      message: `Status SEFAZ-MA: ${res.status}${res.nfeNumber ? ` · Nº ${res.nfeNumber}` : ""}`,
+    });
     await fetchKanban();
   } catch (error) {
-    console.error("Erro ao emitir NF-e:", error);
-    alert("Erro ao emitir NF-e");
+    console.error("Erro ao emitir NFC-e:", error);
+    nfeError.value =
+      error.response?.data?.message || "Não foi possível emitir a NFC-e.";
+  } finally {
+    nfeLoading.value = false;
   }
-  openMenuId.value = null;
 };
 
 const editOrder = (orderId) => {
@@ -677,10 +726,7 @@ const editOrder = (orderId) => {
   router.push({ name: "editar-pedido", params: { id: orderId } });
 };
 
-const emitirNFe = (order) => {
-  openMenuId.value = null;
-  alert(`NF-e do pedido ${order.id} emitida com sucesso! (Simulado)`);
-};
+const emitirNFe = (order) => openNfeModal(order);
 </script>
 
 <template>
@@ -932,7 +978,7 @@ const emitirNFe = (order) => {
                           class="w-full flex items-center gap-2 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 transition-colors"
                         >
                           <FileText :size="14" class="text-emerald-500" />
-                          Emitir NF-e
+                          {{ order.nfeEmitted ? "Reemitir NF-e" : "Emitir NF-e" }}
                         </button>
                         <button
                           v-if="colIndex < filteredColumns.length - 1 && order.status !== 'CANCELADO'"
@@ -1062,7 +1108,20 @@ const emitirNFe = (order) => {
                   >R$ {{ (order.totalValue || 0).toFixed(2) }}</span
                 >
 
-                <div class="flex items-center gap-1.5">
+                <div class="flex items-center gap-1.5 flex-wrap justify-end">
+                  <button
+                    v-if="order.status !== 'CANCELADO'"
+                    @click.stop="emitirNFe(order)"
+                    :class="[
+                      'px-2 py-1 rounded-lg text-[10px] font-black transition-all flex items-center gap-1 border',
+                      order.nfeEmitted
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                        : 'bg-white hover:bg-emerald-50 text-emerald-600 border-emerald-200 hover:border-emerald-300',
+                    ]"
+                    :title="order.nfeEmitted ? 'NF-e já emitida — clique para reemitir' : 'Emitir NF-e deste pedido'"
+                  >
+                    <FileText :size="12" /> {{ order.nfeEmitted ? "NF-e ✓" : "NF-e" }}
+                  </button>
                   <button
                     @click.stop="openOrderChat(order)"
                     class="relative px-2 py-1 bg-white hover:bg-blue-50 text-blue-600 rounded-lg text-[10px] font-black transition-all flex items-center gap-1 border border-blue-200 hover:border-blue-300"
@@ -1143,30 +1202,12 @@ const emitirNFe = (order) => {
       @updated="handleChatUpdated"
     />
 
-    <button
-      @click="showGeneralChat = true"
-      class="fixed right-5 bottom-5 z-40 w-14 h-14 rounded-full bg-gradient-to-br from-orange-400 to-orange-600 text-white shadow-xl shadow-orange-500/30 hover:scale-105 transition-transform flex items-center justify-center"
-      title="Abrir central de conversas"
-      aria-label="Abrir central de conversas"
-    >
-      <MessageSquare :size="24" />
-      <span
-        v-if="totalUnreadMessages > 0"
-        class="absolute -top-1 -right-1 min-w-6 h-6 px-1 rounded-full bg-red-500 border-2 border-white text-white text-[10px] font-black flex items-center justify-center"
-      >{{ totalUnreadMessages }}</span>
-    </button>
-
-    <GeneralChatDrawer
-      :show="showGeneralChat"
-      @close="showGeneralChat = false"
-      @updated="handleChatUpdated"
-    />
-
     <OrderDetailsModal
       :show="showOrderDetails"
       :order="selectedOrderDetails"
       :loading="loadingOrderDetails"
       @close="closeOrderDetails"
+      @emit-nfe="emitirNFe"
     />
 
     <PrintOrderModal
@@ -1174,6 +1215,108 @@ const emitirNFe = (order) => {
       :order="orderToPrint"
       @close="showPrintModal = false"
     />
+
+    <!-- Modal Emissão / Consulta NFC-e (Focus NFe · SEFAZ-MA) -->
+    <div
+      v-if="nfeModalOrder"
+      class="fixed inset-0 z-[95] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4"
+      @click.self="closeNfeModal"
+    >
+      <div class="bg-white border border-slate-200 rounded-3xl shadow-2xl max-w-md w-full p-6 space-y-5">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <p class="text-[11px] font-black uppercase tracking-wider text-emerald-600">
+              NFC-e Modelo 65 · SEFAZ-MA (Focus NFe)
+            </p>
+            <h3 class="text-lg font-black text-slate-900">
+              Pedido #{{ nfeModalOrder.displayId || nfeModalOrder.id }}
+            </h3>
+            <p class="text-xs text-slate-500">
+              {{ nfeModalOrder.customerName || "Consumidor Final" }} · R$ {{ (nfeModalOrder.totalValue || 0).toFixed(2) }}
+            </p>
+          </div>
+          <button
+            type="button"
+            @click="closeNfeModal"
+            class="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div
+          v-if="nfeError"
+          class="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold"
+        >
+          {{ nfeError }}
+        </div>
+
+        <div v-if="nfeResult" class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2 text-xs">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-emerald-800">Status SEFAZ:</span>
+            <span class="px-2 py-0.5 rounded-full bg-emerald-600 text-white font-black uppercase text-[10px]">
+              {{ nfeResult.status }}
+            </span>
+          </div>
+          <p v-if="nfeResult.nfeNumber" class="text-slate-700">
+            <b>Número:</b> {{ nfeResult.nfeNumber }} ({{ nfeResult.environment || "HOMOLOGACAO" }})
+          </p>
+          <p v-if="nfeResult.nfeKey" class="text-slate-700 break-all font-mono text-[11px]">
+            <b>Chave:</b> {{ nfeResult.nfeKey }}
+          </p>
+          <p v-if="nfeResult.protocol" class="text-slate-700">
+            <b>Protocolo:</b> {{ nfeResult.protocol }}
+          </p>
+          <p v-if="nfeResult.sefazMessage" class="text-slate-600">
+            {{ nfeResult.sefazMessage }}
+          </p>
+          <div class="flex flex-wrap gap-2 pt-2">
+            <a
+              v-if="nfeResult.danfeUrl"
+              :href="nfeResult.danfeUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs"
+            >
+              Abrir DANFE (Cupom)
+            </a>
+            <a
+              v-if="nfeResult.xmlUrl"
+              :href="nfeResult.xmlUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs"
+            >
+              Baixar XML
+            </a>
+          </div>
+        </div>
+
+        <div v-else class="space-y-3">
+          <label class="block text-xs font-bold text-slate-700">
+            CPF na Nota (Opcional)
+            <input
+              v-model="nfeCustomerCpf"
+              type="text"
+              placeholder="000.000.000-00 (deixe vazio para consumidor não identificado)"
+              class="mt-1 w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-emerald-500"
+            />
+          </label>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2">
+          <BaseButton variant="secondary" @click="closeNfeModal">Fechar</BaseButton>
+          <BaseButton
+            v-if="!nfeResult || nfeResult.status !== 'AUTORIZADA'"
+            variant="primary"
+            :loading="nfeLoading"
+            @click="submitEmitNfe"
+          >
+            <FileText :size="15" /> Emitir NFC-e agora
+          </BaseButton>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 

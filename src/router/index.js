@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from "vue-router";
 import { authState } from "../utils/auth";
+import { ifoodWidgetService } from "../services/ifoodWidgetService";
 import Login from "../views/Login.vue";
 import AdminLayout from "../layouts/AdminLayout.vue";
 import Dashboard from "../views/Dashboard.vue";
@@ -23,8 +24,6 @@ import IfoodCatalogSync from "../views/integracoes/IfoodCatalogSync.vue";
 import EdgeSyncDiagnosticsView from "../views/integracoes/EdgeSyncDiagnosticsView.vue";
 import CMV from "../views/financeiro/CMV.vue";
 import ConfiguracaoModificadores from "../views/configuracoes/ConfiguracaoModificadores.vue";
-import Checklist from "../views/operacional/Checklist.vue";
-import Cotacoes from "../views/operacional/Cotacoes.vue";
 import MovimentacoesEstoque from "../views/estoque/MovimentacoesEstoque.vue";
 import SetoresProducao from "../views/configuracoes/SetoresProducao.vue";
 import Impressoras from "../views/configuracoes/Impressoras.vue";
@@ -249,15 +248,11 @@ const router = createRouter({
         },
         {
           path: "checklist",
-          name: "checklist",
-          component: Checklist,
-          meta: { requiresPermission: "pedidos" },
+          redirect: "/dashboard",
         },
         {
           path: "cotacoes",
-          name: "cotacoes",
-          component: Cotacoes,
-          meta: { requiresPermission: "financeiro" },
+          redirect: "/dashboard",
         },
         {
           path: "configuracoes/setores-producao",
@@ -303,27 +298,9 @@ const router = createRouter({
 
 router.beforeEach((to, from, next) => {
   const requiresAuth = to.matched.some((record) => record.meta.requiresAuth);
-  const isPublic = to.matched.some((record) => record.meta.public); // Verifica se é uma rota pública
+  const isPublic = to.matched.some((record) => record.meta.public);
   const requiredPermission = to.meta.requiresPermission;
   const requiresSuperAdmin = to.meta.requiresSuperAdmin;
-
-  console.log("--- Navigation Guard ---");
-  console.log(
-    "To:",
-    to.path,
-    "Requires Auth:",
-    requiresAuth,
-    "Required Permission:",
-    requiredPermission,
-    "Is Public:",
-    isPublic,
-  );
-  console.log(
-    "Current User:",
-    authState.currentUser ? authState.currentUser.login : "None",
-    "Has Permission:",
-    requiredPermission ? authState.hasPermission(requiredPermission) : "N/A",
-  );
 
   if (requiresAuth && !authState.currentUser) {
     next({ name: "login" });
@@ -339,6 +316,13 @@ router.beforeEach((to, from, next) => {
     next();
   } else {
     next();
+  }
+});
+
+router.afterEach((to) => {
+  const isOrdersScreen = to.name === "pedidos";
+  if (!isOrdersScreen) {
+    ifoodWidgetService.setLauncherVisible(false);
   }
 });
 

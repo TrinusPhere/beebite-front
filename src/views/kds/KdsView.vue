@@ -210,10 +210,19 @@
                       <h3 class="text-sm font-bold text-white leading-tight">
                         {{ task.itemName }}
                       </h3>
-                      <!-- Badge de Combo caso seja componente de combo -->
-                      <div v-if="task.comboName" class="mt-0.5">
-                        <span class="inline-flex items-center gap-1 text-[10px] font-medium text-amber-300 bg-amber-950/60 px-1.5 py-0.5 rounded border border-amber-800/40">
+                      <!-- Badge de Combo e Setor/Estação -->
+                      <div v-if="task.comboName || getTaskSectorLabel(task)" class="mt-0.5 flex flex-wrap items-center gap-1">
+                        <span
+                          v-if="task.comboName"
+                          class="inline-flex items-center gap-1 text-[10px] font-medium text-amber-300 bg-amber-950/60 px-1.5 py-0.5 rounded border border-amber-800/40"
+                        >
                           📦 {{ task.comboName }}
+                        </span>
+                        <span
+                          v-if="getTaskSectorLabel(task)"
+                          class="inline-flex items-center gap-1 text-[10px] font-semibold text-sky-300 bg-sky-950/60 px-1.5 py-0.5 rounded border border-sky-800/50"
+                        >
+                          🍳 {{ getTaskSectorLabel(task) }}
                         </span>
                       </div>
 
@@ -383,10 +392,12 @@
 import { ref, computed, onMounted, onUnmounted } from "vue";
 import { useRouter } from "vue-router";
 import kdsService from "@/services/kdsService";
+import { productionSectorService } from "@/services/productionSectorService";
 
 const router = useRouter();
 
 const stations = ref([]);
+const sectors = ref([]);
 const selectedStationId = ref(null);
 const tasks = ref([]);
 const completedTasks = ref([]);
@@ -431,20 +442,32 @@ let sseSource = null;
 let pollingInterval = null;
 const currentTime = ref(Date.now());
 
-// Carregar Estações e Configurações
+// Carregar Estações, Setores e Configurações
 async function loadInitialData() {
   try {
-    const [stationsData, settingsData] = await Promise.all([
+    const [stationsData, sectorsData, settingsData] = await Promise.all([
       kdsService.listStations(),
+      productionSectorService.getAll().catch(() => []),
       kdsService.getSettings().catch(() => null),
     ]);
     stations.value = stationsData || [];
+    sectors.value = Array.isArray(sectorsData) ? sectorsData : sectorsData?.content || [];
     if (settingsData) {
       settings.value = settingsData;
     }
   } catch (err) {
     console.error("Erro ao carregar estações/configurações KDS:", err);
   }
+}
+
+function getTaskSectorLabel(task) {
+  if (!task?.sectorId) return "";
+  const sector = sectors.value.find((s) => s.id === task.sectorId);
+  if (sector?.name) return sector.name;
+  const station = stations.value.find(
+    (st) => !st.isExpedition && Array.isArray(st.sectorIds) && st.sectorIds.includes(task.sectorId),
+  );
+  return station?.name || "";
 }
 
 // Buscar tarefas ativas

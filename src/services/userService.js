@@ -1,4 +1,5 @@
 import api from "./api";
+import { encryptPasswordForTransport } from "@/utils/passwordCipher";
 
 export const userService = {
   getAll: async () => {
@@ -10,11 +11,19 @@ export const userService = {
     return response.data;
   },
   create: async (userData) => {
-    const response = await api.post("/users", userData);
+    const safeData = { ...userData };
+    if (safeData.password) {
+      safeData.password = await encryptPasswordForTransport(safeData.password);
+    }
+    const response = await api.post("/users", safeData);
     return response.data;
   },
   update: async (id, userData) => {
-    const response = await api.put(`/users/${id}`, userData);
+    const safeData = { ...userData };
+    if (safeData.password) {
+      safeData.password = await encryptPasswordForTransport(safeData.password);
+    }
+    const response = await api.put(`/users/${id}`, safeData);
     return response.data;
   },
   delete: async (id) => {

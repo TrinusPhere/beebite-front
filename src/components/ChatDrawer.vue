@@ -4,7 +4,6 @@ import {
   X,
   Send,
   MessageSquare,
-  Utensils,
   AlertCircle,
   Link2,
   User,
@@ -38,11 +37,6 @@ const isWhatsappConnected = computed(() => {
     ) || Boolean(wa.phoneNumber && wa.businessAccountId)
   );
 });
-const isIfoodConnected = computed(() =>
-  ["connected", "configured"].includes(
-    String(props.integrations?.ifood?.status || "").toLowerCase(),
-  ),
-);
 const availableChannels = computed(() => {
   const out = [];
   const orderId = String(props.order?.id || "").replace(/^#/, "");
@@ -61,8 +55,6 @@ const availableChannels = computed(() => {
       label: "WhatsApp",
       icon: MessageSquare,
     });
-  if (isIfoodConnected.value)
-    out.push({ value: CHANNELS.IFOOD, label: "iFood", icon: Utensils });
   if (
     existingChannels.has(CHANNELS.WHATSAPP) &&
     !out.some((channel) => channel.value === CHANNELS.WHATSAPP)
@@ -72,17 +64,19 @@ const availableChannels = computed(() => {
       label: "WhatsApp",
       icon: MessageSquare,
     });
-  if (
-    existingChannels.has(CHANNELS.IFOOD) &&
-    !out.some((channel) => channel.value === CHANNELS.IFOOD)
-  )
-    out.push({ value: CHANNELS.IFOOD, label: "iFood", icon: Utensils });
   if (existingChannels.has(CHANNELS.BRENDI) || preferred === CHANNELS.BRENDI)
     out.push({
       value: CHANNELS.BRENDI,
       label: "Brendi",
       icon: MessageSquare,
     });
+  if (!out.length) {
+    out.push({
+      value: CHANNELS.WHATSAPP,
+      label: "WhatsApp",
+      icon: MessageSquare,
+    });
+  }
   return out;
 });
 const currentConversation = computed(() => {

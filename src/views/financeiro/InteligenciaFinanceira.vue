@@ -8,7 +8,9 @@ import {
   AlertTriangle,
 } from "lucide-vue-next";
 import { analyticsService } from "@/services/analyticsService";
+import ManagerStoreFilter from "@/components/ui/ManagerStoreFilter.vue";
 const data = ref(null);
+const storeFilter = ref("");
 const today = new Date();
 const startDate = ref(
   new Date(today.getFullYear(), today.getMonth(), 1).toISOString().slice(0, 10),
@@ -18,6 +20,7 @@ const load = async () =>
   (data.value = await analyticsService.getOverview(
     startDate.value,
     endDate.value,
+    storeFilter.value || null,
   ));
 onMounted(load);
 const money = (v) =>
@@ -36,7 +39,8 @@ const money = (v) =>
           Visão consolidada de receita, margem, CMV, taxas e canais.
         </p>
       </div>
-      <div class="flex gap-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <ManagerStoreFilter v-model="storeFilter" @change="load" />
         <input
           v-model="startDate"
           type="date"

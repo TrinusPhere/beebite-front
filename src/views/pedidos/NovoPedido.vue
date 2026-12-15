@@ -72,6 +72,26 @@
       </div>
     </div>
 
+    <!-- Alerta de Caixa Fechado -->
+    <div
+      v-if="!isEditMode && cashChecked && !isCashOpen"
+      class="bg-amber-50 border border-amber-300 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0"
+    >
+      <div class="flex items-center gap-2.5 text-amber-900 text-xs sm:text-sm font-semibold">
+        <AlertTriangle :size="18" class="text-amber-600 shrink-0" />
+        <span>
+          <strong>Caixa fechado:</strong> é necessário abrir uma sessão de caixa antes de registrar novos pedidos.
+        </span>
+      </div>
+      <button
+        type="button"
+        @click="router.push('/caixa')"
+        class="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-colors shrink-0"
+      >
+        Abrir Caixa →
+      </button>
+    </div>
+
     <div class="flex flex-col lg:flex-row gap-6 flex-1 min-h-0">
       <!-- Área Principal (Cardápio e Cliente) -->
       <div
@@ -260,10 +280,12 @@
         :deliveryCost="deliveryCost"
         :totalOrderPrice="totalOrderPrice"
         :loading="loading"
+        :showDraftButton="!isEditMode"
         @remove-item="removeItemFromOrder"
         @edit-item="editItemFromOrder"
         @update:paymentMethod="order.paymentMethod = $event"
         @finish="requestOrderConfirmation"
+        @save-draft="saveAsDraft(true)"
         @cancel="cancelOrder"
       />
     </div>
@@ -293,8 +315,8 @@
 
 <script setup>
 import { ref, computed, onMounted, watch } from "vue";
-import { useRouter, useRoute } from "vue-router";
-import { ChevronLeft, User, PackageX, X } from "lucide-vue-next";
+import { useRouter, useRoute, onBeforeRouteLeave } from "vue-router";
+import { ChevronLeft, User, PackageX, X, AlertTriangle } from "lucide-vue-next";
 import PosProductCard from "@/components/domain/PosProductCard.vue";
 import OrderSummarySidebar from "@/components/domain/OrderSummarySidebar.vue";
 import OrderConfirmationModal from "@/components/domain/OrderConfirmationModal.vue";
@@ -303,6 +325,7 @@ import { orderService } from "@/services/orderService";
 import { productService } from "@/services/productService";
 import { modifierGroupService } from "@/services/modifierGroupService";
 import { customerService } from "@/services/customerService";
+import cashService from "@/services/cashService";
 import { confirmAction, notify } from "@/services/notificationService";
 import {
   OPERATIONS,
@@ -319,6 +342,20 @@ import {
 const router = useRouter();
 const route = useRoute();
 const loading = ref(false);
+const orderSaved = ref(false);
+const isCashOpen = ref(true);
+const cashChecked = ref(false);
+
+const checkCashStatus = async () => {
+  try {
+    const session = await cashService.getCurrentSession();
+    isCashOpen.value = Boolean(session && session.id);
+  } catch {
+    isCashOpen.value = false;
+  } finally {
+    cashChecked.value = true;
+  }
+};
 
 // ── Modo edição ──
 const isEditMode = computed(() => !!route.params.id);
@@ -475,6 +512,8 @@ onMounted(async () => {
       notify({ type: "error", message: "Erro ao carregar pedido." });
       router.push("/pedidos");
     }
+  } else {
+    await checkCashStatus();
   }
 });
 
@@ -652,7 +691,113 @@ const totalOrderPrice = computed(
 );
 
 // ── Ações do Pedido ──
+const buildOrderPayload = (paymentMethodOverride = null, extraNote = "") => {
+  const orderItemsDto = order.value.items.map((item) => ({
+    productId: item.product.id,
+    quantity: item.quantity,
+    observation: item.observation || null,
+    modifiers:
+      item.modifiers?.map((m) => ({
+        groupId: m.groupId,
+        optionId: m.optionId,
+      })) || [],
+    removalIds: item.removals?.map((r) => r.id || r.ingredientId) || [],
+  }));
+
+  const customerInfo = {
+    id: order.value.customer.id || null,
+    name: order.value.customer.name || customerSearchQuery.value,
+    address: order.value.customer.address,
+    phone: order.value.customer.phone,
+    complement: order.value.customer.complement,
+    reference: order.value.customer.reference,
+  };
+
+  const baseNote = (order.value.notes || "").trim();
+  const combinedNotes = extraNote
+    ? baseNote
+      ? `${baseNote} | ${extraNote}`
+      : extraNote
+    : baseNote;
+
+  return {
+    type: inferLegacyType(order.value),
+    operation: order.value.operation,
+    channel: order.value.channel,
+    serviceType: order.value.serviceType,
+    source: order.value.source,
+    customer: customerInfo,
+    paymentMethod: (paymentMethodOverride || order.value.paymentMethod || "pix").toUpperCase(),
+    items: orderItemsDto,
+    deliveryCost: deliveryCost.value,
+    notes: combinedNotes,
+    cashChangeFor: order.value.cashChangeFor,
+  };
+};
+
+const saveAsDraft = async (redirectAfter = true) => {
+  if (isEditMode.value || order.value.items.length === 0) return false;
+  if (cashChecked.value && !isCashOpen.value) {
+    notify({
+      type: "warning",
+      title: "Caixa fechado",
+      message: "Abra uma sessão de caixa para salvar o rascunho do pedido.",
+    });
+    return false;
+  }
+
+  loading.value = true;
+  try {
+    const draftPayload = buildOrderPayload("PENDENTE", "[Rascunho — aguardando finalização]");
+    await orderService.create(draftPayload);
+    orderSaved.value = true;
+    notify({
+      type: "info",
+      title: "Rascunho salvo",
+      message: "Pedido salvo como rascunho na aba 'Pedido em Análise'.",
+    });
+    if (redirectAfter) {
+      router.push({ name: "pedidos" });
+    }
+    return true;
+  } catch (error) {
+    console.error("Erro ao salvar rascunho do pedido:", error);
+    notify({
+      type: "error",
+      title: "Erro ao salvar rascunho",
+      message: error.response?.data?.message || "Não foi possível salvar o rascunho.",
+    });
+    return false;
+  } finally {
+    loading.value = false;
+  }
+};
+
+onBeforeRouteLeave(async () => {
+  if (isEditMode.value || orderSaved.value || order.value.items.length === 0) {
+    return true;
+  }
+  if (cashChecked.value && !isCashOpen.value) {
+    return true;
+  }
+  const shouldSaveDraft = await confirmAction({
+    title: "Salvar pedido como rascunho?",
+    message:
+      "Você iniciou um pedido mas não finalizou. Deseja salvá-lo como rascunho na aba 'Pedido em Análise' para continuar depois?",
+    confirmLabel: "Salvar rascunho",
+    cancelLabel: "Descartar",
+  });
+  if (shouldSaveDraft) {
+    await saveAsDraft(false);
+  }
+  return true;
+});
+
 const cancelOrder = async () => {
+  if (!isEditMode.value && order.value.items.length > 0) {
+    router.push({ name: "pedidos" });
+    return;
+  }
   const confirmed = await confirmAction({
     title: "Cancelar pedido?",
     message: "Todas as informações preenchidas serão perdidas. Deseja continuar?",
@@ -660,6 +805,7 @@ const cancelOrder = async () => {
   });
 
   if (confirmed) {
+    orderSaved.value = true;
     router.push({ name: "pedidos" });
   }
 };
@@ -679,6 +825,14 @@ const requestOrderConfirmation = () => {
     return;
   }
   // Em modo edição, permite salvar mesmo sem adicionar novos itens (mantém os originais)
+  if (!isEditMode.value && cashChecked.value && !isCashOpen.value) {
+    notify({
+      type: "warning",
+      title: "Caixa fechado",
+      message: "Abra uma sessão de caixa antes de registrar novos pedidos.",
+    });
+    return;
+  }
   if (!isEditMode.value && order.value.items.length === 0) {
     notify({
       type: "warning",
@@ -749,11 +903,25 @@ const placeOrder = async () => {
       notify({ type: "success", message: "Pedido criado com sucesso!" });
     }
 
+    orderSaved.value = true;
     router.push({ name: "pedidos" });
   } catch (error) {
     console.error("Erro ao salvar pedido:", error);
     const msg = error.response?.data?.message || "Erro ao salvar pedido.";
-    notify({ type: "error", title: "Erro ao salvar pedido", message: msg });
+    const isCashClosedError =
+      String(msg).toLowerCase().includes("caixa") ||
+      String(msg).toLowerCase().includes("sessão");
+    if (isCashClosedError) {
+      isCashOpen.value = false;
+      cashChecked.value = true;
+      notify({
+        type: "warning",
+        title: "Caixa não aberto",
+        message: msg,
+      });
+    } else {
+      notify({ type: "error", title: "Erro ao salvar pedido", message: msg });
+    }
   } finally {
     loading.value = false;
   }

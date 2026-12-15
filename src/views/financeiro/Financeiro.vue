@@ -10,8 +10,10 @@ import {
 } from "lucide-vue-next";
 import { financialService } from "@/services/financialService";
 import { getPeriodTimestamps } from "@/utils/dateUtils";
+import ManagerStoreFilter from "@/components/ui/ManagerStoreFilter.vue";
 
 const period = ref("DAILY"); // 'DAILY', 'WEEKLY', 'MONTHLY'
+const storeFilter = ref("");
 const loading = ref(true);
 
 const summary = ref({ revenue: 0, changePercentage: "0%", totalOrders: 0 });
@@ -29,10 +31,11 @@ const fetchFinancialData = async () => {
     loading.value = true;
     const { startDate, endDate } = getPeriodTimestamps(period.value);
 
+    const activeFilter = storeFilter.value || null;
     const [summaryData, productData, paymentData] = await Promise.all([
-      financialService.getSalesSummary(startDate, endDate),
-      financialService.getSalesByProduct(startDate, endDate),
-      financialService.getPaymentMethods(startDate, endDate),
+      financialService.getSalesSummary(startDate, endDate, activeFilter),
+      financialService.getSalesByProduct(startDate, endDate, activeFilter),
+      financialService.getPaymentMethods(startDate, endDate, activeFilter),
     ]);
 
     summary.value = summaryData;
@@ -49,7 +52,7 @@ const setPeriod = (newPeriod) => {
   period.value = newPeriod;
 };
 
-watch(period, () => {
+watch([period, storeFilter], () => {
   fetchFinancialData();
 });
 
@@ -73,21 +76,25 @@ onMounted(() => {
         </p>
       </div>
 
-      <!-- Seletor de Período -->
-      <div class="flex bg-slate-100 p-1 rounded-xl">
-        <button
-          v-for="p in periods"
-          :key="p.value"
-          @click="setPeriod(p.value)"
-          :class="[
-            'px-4 py-2 rounded-lg text-sm font-bold transition-all',
-            period === p.value
-              ? 'bg-white text-orange-600 shadow-sm'
-              : 'text-slate-500 hover:text-slate-700',
-          ]"
-        >
-          {{ p.label }}
-        </button>
+      <div class="flex flex-wrap items-center gap-3">
+        <ManagerStoreFilter v-model="storeFilter" />
+
+        <!-- Seletor de Período -->
+        <div class="flex bg-slate-100 p-1 rounded-xl">
+          <button
+            v-for="p in periods"
+            :key="p.value"
+            @click="setPeriod(p.value)"
+            :class="[
+              'px-4 py-2 rounded-lg text-sm font-bold transition-all',
+              period === p.value
+                ? 'bg-white text-orange-600 shadow-sm'
+                : 'text-slate-500 hover:text-slate-700',
+            ]"
+          >
+            {{ p.label }}
+          </button>
+        </div>
       </div>
     </div>
 
