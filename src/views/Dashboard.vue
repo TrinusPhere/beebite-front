@@ -24,8 +24,10 @@ import {
 } from "lucide-vue-next";
 import { financialService } from "@/services/financialService";
 import { orderService } from "@/services/orderService";
+import ManagerStoreFilter from "@/components/ui/ManagerStoreFilter.vue";
 
 const loading = ref(true);
+const storeFilter = ref("");
 const dashboardData = ref({
   stats: [],
   recentOrders: [],
@@ -79,7 +81,12 @@ const fetchDashboard = async () => {
       end = customEndDate.value;
     }
 
-    const data = await financialService.getDashboard(selectedPeriod.value, start, end);
+    const data = await financialService.getDashboard(
+      selectedPeriod.value,
+      start,
+      end,
+      storeFilter.value || null,
+    );
     // Map stats with styles
     if (data.stats) {
       data.stats = data.stats.map((s, index) => {
@@ -102,7 +109,7 @@ const fetchDashboard = async () => {
   }
 };
 
-watch([dailyDate, customStartDate, customEndDate], () => {
+watch([dailyDate, customStartDate, customEndDate, storeFilter], () => {
   fetchDashboard();
 });
 
@@ -227,6 +234,9 @@ onMounted(() => {
             title="Data Final"
           />
         </div>
+
+        <!-- Seletor Multi-Loja do Gestor -->
+        <ManagerStoreFilter v-model="storeFilter" />
 
         <!-- Seletor de Período -->
         <div class="flex bg-slate-100 p-1 rounded-xl">

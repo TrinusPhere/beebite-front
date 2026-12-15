@@ -120,6 +120,7 @@
             <option value="credito">Cartão de Crédito</option>
             <option value="debito">Cartão de Débito</option>
             <option value="dinheiro">Dinheiro</option>
+            <option value="pendente">A definir (Pedido em Análise)</option>
           </select>
         </div>
 
@@ -133,6 +134,15 @@
             <Save :size="16" /> Confirmar Pedido
           </BaseButton>
           <button
+            v-if="showDraftButton && order.items.length > 0"
+            type="button"
+            :disabled="loading"
+            @click="$emit('save-draft')"
+            class="w-full py-2.5 px-3 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 text-xs font-bold transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
+          >
+            <FileEdit :size="14" /> Salvar Rascunho (Em Análise)
+          </button>
+          <button
             @click="$emit('cancel')"
             class="text-xs font-bold text-slate-400 hover:text-white transition-colors py-2 text-center w-full"
           >
@@ -145,7 +155,7 @@
 </template>
 
 <script setup>
-import { ShoppingBag, Trash2, Save } from "lucide-vue-next";
+import { ShoppingBag, Trash2, Save, FileEdit } from "lucide-vue-next";
 import BaseButton from "@/components/BaseButton.vue";
 
 defineProps({
@@ -154,6 +164,7 @@ defineProps({
   deliveryCost: { type: Number, required: true },
   totalOrderPrice: { type: Number, required: true },
   loading: { type: Boolean, default: false },
+  showDraftButton: { type: Boolean, default: false },
 });
 
 defineEmits([
@@ -161,6 +172,7 @@ defineEmits([
   "edit-item",
   "update:paymentMethod",
   "finish",
+  "save-draft",
   "cancel",
 ]);
 </script>

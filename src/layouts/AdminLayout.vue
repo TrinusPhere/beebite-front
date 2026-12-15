@@ -18,12 +18,15 @@ import {
   Building2,
   Eye,
   ShieldAlert,
+  MessageSquare,
 } from "lucide-vue-next";
 import { authState } from "../utils/auth";
 import StoreSettingsModal from "../components/StoreSettingsModal.vue";
 import UserProfileModal from "../components/UserProfileModal.vue";
+import GeneralChatDrawer from "../components/GeneralChatDrawer.vue";
 import EdgeSyncStatusBadge from "../components/ui/EdgeSyncStatusBadge.vue";
 import { useEdgeSyncHealth } from "../composables/useEdgeSyncHealth";
+import { chatService } from "../services/chatService";
 
 const router = useRouter();
 const route = useRoute();
@@ -35,9 +38,27 @@ const isStoreSwitcherOpen = ref(false);
 const isProfileMenuOpen = ref(false);
 const isNotificationsOpen = ref(false);
 const isUserProfileOpen = ref(false);
+const showGeneralChat = ref(false);
+const chatConversations = ref([]);
 const storeViewKey = ref(0);
 const readOnlyAlertMessage = ref("");
 let alertTimer = null;
+let chatPollingInterval = null;
+
+const totalUnreadMessages = computed(() =>
+  chatConversations.value.reduce(
+    (total, conversation) => total + Number(conversation.unread || 0),
+    0,
+  ),
+);
+
+const loadChatConversations = async () => {
+  try {
+    chatConversations.value = (await chatService.list()) || [];
+  } catch (error) {
+    console.error("Erro ao carregar conversas:", error);
+  }
+};
 
 const handleReadOnlyBlocked = (event) => {
   readOnlyAlertMessage.value =
@@ -52,6 +73,8 @@ const handleReadOnlyBlocked = (event) => {
 onMounted(() => {
   if (authState.currentUser) {
     authState.refreshAccessibleStores();
+    loadChatConversations();
+    chatPollingInterval = setInterval(loadChatConversations, 15000);
   }
   window.addEventListener("beebite:readonly-blocked", handleReadOnlyBlocked);
 });
@@ -59,6 +82,7 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener("beebite:readonly-blocked", handleReadOnlyBlocked);
   if (alertTimer) clearTimeout(alertTimer);
+  if (chatPollingInterval) clearInterval(chatPollingInterval);
 });
 
 const isPlatformContext = computed(
@@ -211,9 +235,10 @@ const handleLogout = () => {
             <X v-else :size="24" />
           </button>
 
-          <!-- Store Switcher Adaptativo -->
-          <div v-if="hasMultipleStores && activeStore" class="relative">
+          <!-- Informações da Loja / Store Switcher na Barra de Menu -->
+          <div v-if="activeStore" class="relative">
             <button
+              v-if="hasMultipleStores"
               @click="
                 isProfileMenuOpen = false;
                 isNotificationsOpen = false;
@@ -252,6 +277,36 @@ const handleLogout = () => {
                 :class="{ 'rotate-180': isStoreSwitcherOpen }"
               />
             </button>
+
+            <div
+              v-else
+              class="flex items-center gap-2.5 bg-slate-50 border border-slate-200/90 text-slate-800 px-3 py-1.5 rounded-xl text-left"
+              title="Unidade ativa"
+            >
+              <div
+                class="w-7 h-7 rounded-lg bg-orange-500 text-white flex items-center justify-center shrink-0 shadow-sm"
+              >
+                <Store :size="15" />
+              </div>
+              <div class="max-w-[160px] sm:max-w-[240px]">
+                <p class="text-xs font-bold leading-tight truncate text-slate-900">
+                  {{ activeStore.storeName }}
+                </p>
+                <p class="text-[10px] text-slate-500 font-medium flex items-center gap-1 truncate">
+                  <span
+                    :class="[
+                      'w-1.5 h-1.5 rounded-full inline-block',
+                      activeStore.syncMode === 'EDGE' ? 'bg-amber-500' : 'bg-emerald-500',
+                    ]"
+                  ></span>
+                  {{
+                    activeStore.syncMode === "EDGE"
+                      ? formatSyncTime(activeStore.lastEdgeSyncAt)
+                      : "Unidade Online (Cloud)"
+                  }}
+                </p>
+              </div>
+            </div>
 
             <!-- Dropdown de Unidades -->
             <div
@@ -399,12 +454,6 @@ const handleLogout = () => {
                 >
                   Diagnóstico de Sincronização Edge →
                 </button>
-                <p v-if="activeStore" class="flex items-center justify-between">
-                  <span>Unidade Ativa:</span>
-                  <span class="font-bold text-slate-800 truncate max-w-[140px]">{{
-                    activeStore.storeName
-                  }}</span>
-                </p>
                 <button
                   v-if="authState.isSuperAdmin()"
                   @click="openPlatformBackoffice"
@@ -574,6 +623,29 @@ const handleLogout = () => {
     <UserProfileModal
       v-if="isUserProfileOpen"
       @close="isUserProfileOpen = false"
+    />
+
+    <!-- Botão flutuante global da Central de Conversas (sobe quando na tela de Pedidos para não sobrepor o Widget do iFood) -->
+    <button
+      @click="showGeneralChat = true"
+      :class="[
+        'fixed right-5 z-40 w-14 h-14 rounded-full bg-gradient-to-br from-orange-400 to-orange-600 text-white shadow-xl shadow-orange-500/30 hover:scale-105 transition-all flex items-center justify-center',
+        route.name === 'pedidos' ? 'bottom-24' : 'bottom-5',
+      ]"
+      title="Abrir central de conversas"
+      aria-label="Abrir central de conversas"
+    >
+      <MessageSquare :size="24" />
+      <span
+        v-if="totalUnreadMessages > 0"
+        class="absolute -top-1 -right-1 min-w-6 h-6 px-1 rounded-full bg-red-500 border-2 border-white text-white text-[10px] font-black flex items-center justify-center"
+      >{{ totalUnreadMessages }}</span>
+    </button>
+
+    <GeneralChatDrawer
+      :show="showGeneralChat"
+      @close="showGeneralChat = false"
+      @updated="loadChatConversations"
     />
   </div>
 </template>

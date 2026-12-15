@@ -18,7 +18,9 @@ export const orderService = {
   assignDriver: async (id, driverId, driverName) =>
     (await api.patch(`/orders/${id}/assign-driver`, { driverId, driverName }))
       .data,
-  emitNfe: async (id) => (await api.post(`/orders/${id}/nfe`)).data,
+  emitNfe: async (id, customerCpf = null) =>
+    (await api.post(`/orders/${id}/nfe`, customerCpf ? { customerCpf } : {})).data,
+  getNfe: async (id) => (await api.get(`/orders/${id}/nfe`)).data,
   batchMove: async (orderIds, targetStatus) =>
     (await api.patch("/orders/batch/move", { orderIds, targetStatus })).data,
   batchAssignDriver: async (orderIds, driverId, driverName) =>

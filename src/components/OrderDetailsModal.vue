@@ -1,11 +1,11 @@
 <script setup>
 import { ref } from "vue";
-import { Bike, MapPin, Phone, ReceiptText, User, X, Printer } from "lucide-vue-next";
+import { Bike, MapPin, Phone, ReceiptText, User, X, Printer, FileText } from "lucide-vue-next";
 import { contextLabel, normalizeOrderContext } from "@/utils/orderContext";
 import PrintOrderModal from "@/components/PrintOrderModal.vue";
 
 const props = defineProps({ show: Boolean, order: Object, loading: Boolean });
-defineEmits(["close"]);
+defineEmits(["close", "emit-nfe"]);
 
 const showPrintModal = ref(false);
 const money = (value) =>
@@ -33,6 +33,15 @@ const dateTime = (value) =>
             <h2 class="text-xl font-black text-slate-800">{{ order?.displayId || order?.id || 'Carregando...' }}</h2>
           </div>
           <div class="flex items-center gap-2">
+            <button
+              v-if="order && order.status !== 'CANCELADO'"
+              type="button"
+              @click="$emit('emit-nfe', order)"
+              class="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-50 text-emerald-700 rounded-xl text-xs font-bold hover:bg-emerald-100 transition shadow-sm border border-emerald-200"
+            >
+              <FileText :size="15" />
+              <span>{{ order.nfeEmitted ? "Reemitir NF-e" : "Emitir NF-e" }}</span>
+            </button>
             <button
               v-if="order"
               type="button"

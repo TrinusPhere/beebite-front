@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed } from "vue";
+import { ref, computed, watch } from "vue";
 import { useRouter, useRoute } from "vue-router";
 import {
   Users,
@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   LogOut,
   ChevronLeft,
+  ChevronDown,
   X,
   ClipboardList,
   DollarSign,
@@ -64,124 +65,192 @@ const platformMenuItems = [
   },
 ];
 
-const menuItems = [
+const menuEntries = [
   {
+    type: "item",
     name: "Dashboard",
     path: "/dashboard",
     icon: LayoutDashboard,
     permission: "dashboard",
   },
   {
+    type: "item",
     name: "Caixa PDV",
     path: "/caixa",
     icon: Wallet,
     permission: "caixa",
   },
   {
-    name: "Financeiro",
-    path: "/financeiro",
+    type: "group",
+    id: "gestao-financeira",
+    name: "Gestão Financeira",
     icon: DollarSign,
-    permission: "financeiro",
+    children: [
+      {
+        name: "Financeiro",
+        path: "/financeiro",
+        icon: DollarSign,
+        permission: "financeiro",
+      },
+      {
+        name: "CMV",
+        path: "/financeiro/cmv",
+        icon: Calculator,
+        permission: "financeiro",
+      },
+      {
+        name: "Inteligência",
+        path: "/financeiro/inteligencia",
+        icon: ChartNoAxesCombined,
+        permission: "financeiro",
+      },
+    ],
   },
   {
-    name: "CMV",
-    path: "/financeiro/cmv",
-    icon: Calculator,
-    permission: "financeiro",
-  },
-  {
-    name: "Inteligência",
-    path: "/financeiro/inteligencia",
-    icon: ChartNoAxesCombined,
-    permission: "financeiro",
-  },
-  {
+    type: "item",
     name: "Pedidos",
     path: "/pedidos",
     icon: ClipboardList,
     permission: "pedidos",
   },
   {
+    type: "item",
     name: "KDS / Cozinha",
     path: "/kds",
     icon: Flame,
     permission: "kds",
   },
   {
+    type: "item",
     name: "Config. KDS",
     path: "/kds/configuracoes",
     icon: Monitor,
     permission: "kds",
   },
-  { name: "Clientes", path: "/clientes", icon: Users, permission: "clientes" },
   {
-    name: "Ingredientes",
-    path: "/ingredientes",
-    icon: Package,
-    permission: "ingredientes",
+    type: "item",
+    name: "Clientes",
+    path: "/clientes",
+    icon: Users,
+    permission: "clientes",
   },
   {
-    name: "Mov. Estoque",
-    path: "/estoque/movimentacoes",
-    icon: Warehouse,
-    permission: "ingredientes",
-  },
-  {
+    type: "group",
+    id: "produtos",
     name: "Produtos",
-    path: "/produtos",
     icon: ShoppingBag,
-    permission: "produtos",
+    children: [
+      {
+        name: "Cardápio / Produtos",
+        path: "/produtos",
+        icon: ShoppingBag,
+        permission: "produtos",
+      },
+      {
+        name: "Config. Modificadores",
+        path: "/configuracoes/modificadores",
+        icon: Settings,
+        permission: "produtos",
+      },
+      {
+        name: "Setores Produção",
+        path: "/configuracoes/setores-producao",
+        icon: Factory,
+        permission: "produtos",
+      },
+      {
+        name: "Impressoras",
+        path: "/configuracoes/impressoras",
+        icon: Printer,
+        permission: "produtos",
+      },
+    ],
   },
   {
+    type: "group",
+    id: "estoque",
+    name: "Estoque",
+    icon: Warehouse,
+    children: [
+      {
+        name: "Ingredientes",
+        path: "/ingredientes",
+        icon: Package,
+        permission: "ingredientes",
+      },
+      {
+        name: "Mov. Estoque",
+        path: "/estoque/movimentacoes",
+        icon: Warehouse,
+        permission: "ingredientes",
+      },
+    ],
+  },
+  {
+    type: "item",
     name: "Entregadores",
     path: "/entregadores",
     icon: Truck,
     permission: "entregadores",
   },
   {
+    type: "item",
     name: "Acerto Entregadores",
     path: "/acerto-entregadores",
     icon: Bike,
     permission: "acerto_entregadores",
   },
-  { name: "Usuários", path: "/usuarios", icon: Users, permission: "usuarios" },
   {
+    type: "item",
+    name: "Usuários",
+    path: "/usuarios",
+    icon: Users,
+    permission: "usuarios",
+  },
+  {
+    type: "item",
     name: "Integrações",
     path: "/integracoes",
     icon: Settings,
     permission: "integracoes",
   },
-  {
-    name: "Setores Produção",
-    path: "/configuracoes/setores-producao",
-    icon: Factory,
-    permission: "produtos",
-  },
-  {
-    name: "Impressoras",
-    path: "/configuracoes/impressoras",
-    icon: Printer,
-    permission: "produtos",
-  },
-  {
-    name: "Config. Modificadores",
-    path: "/configuracoes/modificadores",
-    icon: Settings,
-    permission: "produtos",
-  },
-  {
-    name: "Checklist Diário",
-    path: "/checklist",
-    icon: ClipboardList,
-    permission: "pedidos",
-  },
-  {
-    name: "Cotações",
-    path: "/cotacoes",
-    icon: DollarSign,
-    permission: "financeiro",
-  },
 ];
+
+const openGroups = ref({
+  "gestao-financeira": false,
+  produtos: false,
+  estoque: false,
+});
+
+const visibleChildren = (group) =>
+  (group.children || []).filter((child) =>
+    authState.hasPermission(child.permission),
+  );
+
+const isGroupActive = (group) =>
+  visibleChildren(group).some(
+    (child) =>
+      route.path === child.path || route.path.startsWith(`${child.path}/`),
+  );
+
+const syncOpenGroupsWithRoute = () => {
+  for (const entry of menuEntries) {
+    if (entry.type === "group" && isGroupActive(entry)) {
+      openGroups.value[entry.id] = true;
+    }
+  }
+};
+
+watch(() => route.path, syncOpenGroupsWithRoute, { immediate: true });
+
+const toggleGroup = (group) => {
+  if (isCollapsed.value) {
+    const first = visibleChildren(group)[0];
+    if (first) navigate(first.path);
+    return;
+  }
+  openGroups.value[group.id] = !openGroups.value[group.id];
+};
 
 const navigate = (path) => {
   router.push(path);
@@ -286,27 +355,79 @@ const handleLogout = () => {
           </button>
         </div>
 
-        <template v-for="item in menuItems" :key="item.path">
+        <template v-for="entry in menuEntries" :key="entry.path || entry.id">
+          <!-- Item simples -->
           <button
-            v-if="authState.hasPermission(item.permission)"
-            @click="navigate(item.path)"
+            v-if="entry.type === 'item' && authState.hasPermission(entry.permission)"
+            @click="navigate(entry.path)"
             :class="[
               'w-full flex items-center gap-3 px-4 py-3.5 rounded-2xl transition-all duration-200 group relative',
-              route.path === item.path
+              route.path === entry.path
                 ? 'bg-orange-50 text-orange-600 font-bold'
                 : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900',
             ]"
+            :title="isCollapsed ? entry.name : ''"
           >
-            <component :is="item.icon" :size="22" />
-            <span v-if="!isCollapsed" class="text-sm tracking-wide">{{
-              item.name
+            <component :is="entry.icon" :size="22" class="shrink-0" />
+            <span v-if="!isCollapsed" class="text-sm tracking-wide truncate">{{
+              entry.name
             }}</span>
 
             <div
-              v-if="route.path === item.path && !isCollapsed"
+              v-if="route.path === entry.path && !isCollapsed"
               class="absolute left-0 w-1 h-6 bg-orange-500 rounded-r-full"
             ></div>
           </button>
+
+          <!-- Submenu expansível -->
+          <div
+            v-else-if="entry.type === 'group' && visibleChildren(entry).length > 0"
+            class="space-y-1"
+          >
+            <button
+              @click="toggleGroup(entry)"
+              :class="[
+                'w-full flex items-center justify-between gap-3 px-4 py-3.5 rounded-2xl transition-all duration-200 group relative',
+                isGroupActive(entry)
+                  ? 'bg-orange-50/80 text-orange-600 font-bold'
+                  : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900',
+              ]"
+              :title="isCollapsed ? entry.name : ''"
+            >
+              <div class="flex items-center gap-3 min-w-0">
+                <component :is="entry.icon" :size="22" class="shrink-0" />
+                <span v-if="!isCollapsed" class="text-sm tracking-wide truncate">{{
+                  entry.name
+                }}</span>
+              </div>
+              <ChevronDown
+                v-if="!isCollapsed"
+                :size="16"
+                class="shrink-0 transition-transform duration-200"
+                :class="{ 'rotate-180': openGroups[entry.id] }"
+              />
+            </button>
+
+            <div
+              v-if="!isCollapsed && openGroups[entry.id]"
+              class="pl-4 ml-4 border-l-2 border-slate-100 space-y-1"
+            >
+              <button
+                v-for="child in visibleChildren(entry)"
+                :key="child.path"
+                @click="navigate(child.path)"
+                :class="[
+                  'w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl transition-all text-xs',
+                  route.path === child.path
+                    ? 'bg-orange-50 text-orange-600 font-bold'
+                    : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900 font-medium',
+                ]"
+              >
+                <component :is="child.icon" :size="17" class="shrink-0" />
+                <span class="truncate">{{ child.name }}</span>
+              </button>
+            </div>
+          </div>
         </template>
       </template>
     </nav>

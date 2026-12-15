@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, watch } from "vue";
+import { ref, computed, onMounted, onUnmounted, watch } from "vue";
 import {
   MessageSquare,
   Utensils,
@@ -11,6 +11,7 @@ import {
 } from "lucide-vue-next";
 import BaseButton from "@/components/BaseButton.vue";
 import { integrationService } from "@/services/integrationService";
+import { ifoodWidgetService, DEFAULT_WIDGET_ID } from "@/services/ifoodWidgetService";
 import { authState } from "@/utils/auth";
 
 const integrations = ref({ whatsapp: {}, ifood: {} });
@@ -73,6 +74,10 @@ onMounted(async () => {
   await load();
 });
 
+onUnmounted(() => {
+  ifoodWidgetService.setLauncherVisible(false);
+});
+
 watch(activeStoreId, async (newId, oldId) => {
   if (newId && newId !== oldId) {
     await load();
@@ -120,6 +125,15 @@ const toggleStore = async () => {
     integrations.value.ifood.storeStatus !== "open",
   );
   await load();
+};
+
+const ifoodWidgetId = ifoodWidgetService.widgetId || DEFAULT_WIDGET_ID;
+
+const openIfoodWidget = () => {
+  if (ifood.value.merchantId) {
+    ifoodWidgetService.init([ifood.value.merchantId]);
+  }
+  ifoodWidgetService.show();
 };
 </script>
 
@@ -284,6 +298,25 @@ const toggleStore = async () => {
             </router-link>
           </div>
         </template>
+
+        <div class="flex flex-wrap items-center justify-between gap-3 p-4 border border-red-100 bg-red-50/50 rounded-2xl">
+          <div class="min-w-0">
+            <p class="text-xs font-black text-red-700 flex items-center gap-1.5">
+              <MessageSquare :size="15" />
+              Widget Oficial de Chat
+            </p>
+            <p class="text-[11px] text-slate-600 font-mono truncate mt-0.5">
+              ID: {{ ifoodWidgetId }}
+            </p>
+          </div>
+          <button
+            type="button"
+            @click="openIfoodWidget"
+            class="px-3.5 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold transition-colors shrink-0"
+          >
+            Abrir Widget
+          </button>
+        </div>
       </section>
     </div>
 
